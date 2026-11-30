@@ -1531,7 +1531,10 @@ export function initStageEngine(root: HTMLElement): () => void {
   let activeBeatTag = -1;
   let spreadExit = 0;
   let termsLit = false;
-  const dprCap = window.innerWidth <= 720 ? 1.5 : 2;
+  const isLowEnd =
+    (navigator.hardwareConcurrency || 8) <= 4 ||
+    ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
+  const dprCap = isLowEnd ? 1 : window.innerWidth <= 720 ? 1.25 : 2;
   let curDpr = dprCap;
   let slowFrames = 0;
   let fastFrames = 0;
