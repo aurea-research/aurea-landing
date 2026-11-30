@@ -2573,7 +2573,11 @@ export function initStageEngine(root: HTMLElement): () => void {
     transCanvas.style.top = `${box.oy.toFixed(1)}px`;
 
     const fActive = renderFooterGl(n, lastTransIdx >= 0 ? lastTransImg : null);
-    if (!fActive && lastTransImg && lastDrawnTransImg !== lastTransImg) {
+    if (
+      !fActive &&
+      lastTransImg &&
+      (lastTransImg instanceof HTMLVideoElement || lastDrawnTransImg !== lastTransImg)
+    ) {
       draw2DCover(transCanvas, lastTransImg);
       lastDrawnTransImg = lastTransImg;
     }
@@ -2696,7 +2700,7 @@ export function initStageEngine(root: HTMLElement): () => void {
 
     const reelIdx = Math.round(reelT * (reelSeq.count - 1));
     const reelImg = reelSeq.near(reelIdx);
-    if (reelImg && reelImg !== lastReelImg) {
+    if (reelImg && (reelImg instanceof HTMLVideoElement || reelImg !== lastReelImg)) {
       lastReelImg = reelImg;
       uploadTex(1, tex.B, reelImg);
       gl.uniform2f(
@@ -2794,7 +2798,7 @@ export function initStageEngine(root: HTMLElement): () => void {
       codaSeq.aim(idx);
       if (codaSeq.ready) {
         const im = codaSeq.near(idx);
-        if (im && im !== lastCodaImg && uploadBudget > 0) {
+        if (im && (im instanceof HTMLVideoElement || im !== lastCodaImg) && uploadBudget > 0) {
           uploadBudget--;
           lastCodaImg = im;
           uploadTex(3, tex.E, im);
@@ -2824,7 +2828,7 @@ export function initStageEngine(root: HTMLElement): () => void {
       treeSeq.aim(idx);
       if (treeSeq.ready) {
         const im = treeSeq.near(idx);
-        if (im && im !== lastTreeImg && uploadBudget > 0) {
+        if (im && (im instanceof HTMLVideoElement || im !== lastTreeImg) && uploadBudget > 0) {
           uploadBudget--;
           lastTreeImg = im;
           uploadTex(4, tex.G, im);
@@ -2855,7 +2859,7 @@ export function initStageEngine(root: HTMLElement): () => void {
       planSeq.aim(idx);
       if (planSeq.ready) {
         const im = planSeq.near(idx);
-        if (im && im !== lastPlanImg && uploadBudget > 0) {
+        if (im && (im instanceof HTMLVideoElement || im !== lastPlanImg) && uploadBudget > 0) {
           uploadBudget--;
           lastPlanImg = im;
           lastFlyTexImg = null;
