@@ -242,6 +242,7 @@ type FrameSeq = {
   ready: boolean;
   loaded: number;
   count: number;
+  readonly version: number;
   near: (idx: number) => HTMLImageElement | HTMLVideoElement | null;
   aim: (idx: number) => void;
 };
@@ -486,6 +487,9 @@ export function initStageEngine(root: HTMLElement): () => void {
         return loadedCount;
       },
       count,
+      get version() {
+        return loadedCount;
+      },
       aim(idx: number) {
         hotAt = performance.now();
         if (idx !== aimIdx) {
@@ -1303,6 +1307,7 @@ export function initStageEngine(root: HTMLElement): () => void {
   };
   let footerGl: FooterGl | null = null;
   let footerImgUploaded: HTMLImageElement | HTMLVideoElement | null = null;
+  let footerImgVersion = -1;
   let footerTexAInit = false;
   let footerVideoTime = -1;
   let footerLastProg = -1;
@@ -1469,11 +1474,10 @@ export function initStageEngine(root: HTMLElement): () => void {
     video.playsInline = true;
     video.preload = "auto";
     video.crossOrigin = "anonymous";
-    video.src = `${basePath}.webm`;
-    video.load();
 
     let isReady = false;
     let pendingIdx: number | null = null;
+    let version = 0;
 
     const seekTo = (idx: number) => {
       const duration = video.duration;
@@ -1485,7 +1489,10 @@ export function initStageEngine(root: HTMLElement): () => void {
     };
 
     const markReady = () => {
-      if (video.readyState >= 2) isReady = true;
+      if (video.readyState >= 2) {
+        isReady = true;
+        if (version === 0) version = 1;
+      }
     };
     on(video, "loadedmetadata", () => {
       if (pendingIdx !== null) {
@@ -1497,12 +1504,23 @@ export function initStageEngine(root: HTMLElement): () => void {
     on(video, "loadeddata", markReady);
     on(video, "canplay", markReady);
     on(video, "seeked", () => {
-      markReady();
+      if (video.readyState >= 2) {
+        isReady = true;
+        version++;
+      }
       if (pendingIdx !== null) {
         const idx = pendingIdx;
         pendingIdx = null;
         seekTo(idx);
       }
+    });
+
+    video.src = `${basePath}.webm`;
+    video.load();
+    cleanups.push(() => {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
     });
 
     return {
@@ -1513,7 +1531,11 @@ export function initStageEngine(root: HTMLElement): () => void {
         return this.ready ? count : 0;
       },
       count,
-      near() {
+      get version() {
+        return version === 0 && video.readyState >= 2 ? 1 : version;
+      },
+      near(idx: number) {
+        this.aim(idx);
         return video.readyState >= 2 ? video : null;
       },
       aim(idx: number) {
@@ -1591,13 +1613,19 @@ export function initStageEngine(root: HTMLElement): () => void {
 
   // Runtime state vars
   let lastReelImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastReelVer = -1;
   let lastCodaImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastCodaVer = -1;
   let lastTreeImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastTreeVer = -1;
   let lastPlanImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastPlanVer = -1;
   let lastFlyTexImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastFlyTexVer = -1;
   let codaVis = 0;
   let lastFlyIdx = -1;
   let lastFlyImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastFlyVer = -1;
   let flyRoad = 0;
   let flyOffset = [0, 0];
   let flyIconRef: HTMLElement | null = null;
@@ -1609,6 +1637,7 @@ export function initStageEngine(root: HTMLElement): () => void {
   let lastTransIdx = -1;
   let lastTransImg: HTMLImageElement | HTMLVideoElement | null = null;
   let lastDrawnTransImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastDrawnTransVer = -1;
   let lastInkDisp = -1;
   let lastInkMs = 0;
   let lastMaskSplit = -1;
@@ -2276,17 +2305,17 @@ export function initStageEngine(root: HTMLElement): () => void {
     if (flyT <= 1e-4) {
       flyCanvas.style.opacity = "0";
       lastFlyIdx = -1;
+      lastFlyVer = -1;
       return;
     }
     const idx = Math.min(flySeq.count - 1, Math.round(flyT * (flySeq.count - 1)));
     flySeq.aim(idx);
-    if (flySeq.ready && idx !== lastFlyIdx) {
+    if (flySeq.ready && flySeq.version !== lastFlyVer) {
       const im = flySeq.near(idx);
       if (im) {
-        if (im !== lastFlyImg) {
-          draw2DCover(flyCanvas, im);
-          lastFlyImg = im;
-        }
+        draw2DCover(flyCanvas, im);
+        lastFlyImg = im;
+        lastFlyVer = flySeq.version;
         lastFlyIdx = idx;
       }
     }
@@ -2418,7 +2447,8 @@ export function initStageEngine(root: HTMLElement): () => void {
 
   const renderFooterGl = (
     transProgress: number,
-    srcImg: HTMLImageElement | HTMLVideoElement | null
+    srcImg: HTMLImageElement | HTMLVideoElement | null,
+    srcVer = -1
   ): boolean => {
     const fgObj = ensureFooterGl();
     if (!fgObj || !ftxCanvas || !footVideo) return false;
@@ -2446,8 +2476,13 @@ export function initStageEngine(root: HTMLElement): () => void {
       (srcImg instanceof HTMLVideoElement
         ? srcImg.readyState >= 2 && srcImg.videoWidth > 0
         : srcImg.complete && srcImg.naturalWidth > 0);
-    if (srcImg && srcReady && srcImg !== footerImgUploaded) {
+    if (
+      srcImg &&
+      srcReady &&
+      (srcImg !== footerImgUploaded || srcVer !== footerImgVersion)
+    ) {
       footerImgUploaded = srcImg;
+      footerImgVersion = srcVer;
       dirty = true;
       g.activeTexture(g.TEXTURE0);
       g.bindTexture(g.TEXTURE_2D, fgObj.tA);
@@ -2512,6 +2547,7 @@ export function initStageEngine(root: HTMLElement): () => void {
         footVideo.pause();
       }
       lastTransIdx = -1;
+      lastDrawnTransVer = -1;
       return;
     }
 
@@ -2535,18 +2571,11 @@ export function initStageEngine(root: HTMLElement): () => void {
     const n = clamp(e / FOOTER_CFG.je, 0, 1);
     const idx = Math.min(transSeq.count - 1, Math.round(n * (transSeq.count - 1)));
     transSeq.aim(idx);
-    if (transSeq.ready && idx !== lastTransIdx) {
-      const im = transSeq.near(idx);
-      if (im) {
-        if (im !== lastTransImg) {
-          lastTransImg = im;
-          if (!footerActive) {
-            draw2DCover(transCanvas, im);
-            lastDrawnTransImg = im;
-          }
-        }
-        lastTransIdx = idx;
-      }
+    const transImg = transSeq.ready ? transSeq.near(idx) : null;
+    const transVer = transImg ? transSeq.version : -1;
+    if (transImg) {
+      lastTransImg = transImg;
+      lastTransIdx = idx;
     }
 
     const isPhone = window.innerWidth <= 720;
@@ -2572,14 +2601,11 @@ export function initStageEngine(root: HTMLElement): () => void {
     transCanvas.style.left = `${box.ox.toFixed(1)}px`;
     transCanvas.style.top = `${box.oy.toFixed(1)}px`;
 
-    const fActive = renderFooterGl(n, lastTransIdx >= 0 ? lastTransImg : null);
-    if (
-      !fActive &&
-      lastTransImg &&
-      (lastTransImg instanceof HTMLVideoElement || lastDrawnTransImg !== lastTransImg)
-    ) {
+    const fActive = renderFooterGl(n, lastTransIdx >= 0 ? lastTransImg : null, transVer);
+    if (!fActive && lastTransImg && transVer !== lastDrawnTransVer) {
       draw2DCover(transCanvas, lastTransImg);
       lastDrawnTransImg = lastTransImg;
+      lastDrawnTransVer = transVer;
     }
     transCanvas.style.opacity = lastTransIdx >= 0 && !fActive ? "1" : "0";
     footVideo.style.opacity = !fActive && n >= 1 ? "1" : "0";
@@ -2648,7 +2674,7 @@ export function initStageEngine(root: HTMLElement): () => void {
     }
 
     const dpr = Math.min(window.devicePixelRatio || 1, curDpr);
-    let uploadBudget = 1;
+    let uploadBudget = isLowEnd || window.innerWidth <= 720 ? 1 : 2;
     const cw = Math.round(glCanvas.clientWidth * dpr);
     const ch = Math.round(glCanvas.clientHeight * dpr);
     if (glCanvas.width !== cw || glCanvas.height !== ch) {
@@ -2699,9 +2725,11 @@ export function initStageEngine(root: HTMLElement): () => void {
     if (ringSmooth >= 0.999) hideBoot();
 
     const reelIdx = Math.round(reelT * (reelSeq.count - 1));
+    reelSeq.aim(reelIdx);
     const reelImg = reelSeq.near(reelIdx);
-    if (reelImg && (reelImg instanceof HTMLVideoElement || reelImg !== lastReelImg)) {
+    if (reelImg && reelSeq.version !== lastReelVer) {
       lastReelImg = reelImg;
+      lastReelVer = reelSeq.version;
       uploadTex(1, tex.B, reelImg);
       gl.uniform2f(
         U.uResB,
@@ -2798,9 +2826,10 @@ export function initStageEngine(root: HTMLElement): () => void {
       codaSeq.aim(idx);
       if (codaSeq.ready) {
         const im = codaSeq.near(idx);
-        if (im && (im instanceof HTMLVideoElement || im !== lastCodaImg) && uploadBudget > 0) {
+        if (im && codaSeq.version !== lastCodaVer && uploadBudget > 0) {
           uploadBudget--;
           lastCodaImg = im;
+          lastCodaVer = codaSeq.version;
           uploadTex(3, tex.E, im);
           gl.uniform2f(
             U.uResE,
@@ -2828,9 +2857,10 @@ export function initStageEngine(root: HTMLElement): () => void {
       treeSeq.aim(idx);
       if (treeSeq.ready) {
         const im = treeSeq.near(idx);
-        if (im && (im instanceof HTMLVideoElement || im !== lastTreeImg) && uploadBudget > 0) {
+        if (im && treeSeq.version !== lastTreeVer && uploadBudget > 0) {
           uploadBudget--;
           lastTreeImg = im;
+          lastTreeVer = treeSeq.version;
           uploadTex(4, tex.G, im);
           gl.uniform2f(
             U.uResG,
@@ -2859,10 +2889,12 @@ export function initStageEngine(root: HTMLElement): () => void {
       planSeq.aim(idx);
       if (planSeq.ready) {
         const im = planSeq.near(idx);
-        if (im && (im instanceof HTMLVideoElement || im !== lastPlanImg) && uploadBudget > 0) {
+        if (im && planSeq.version !== lastPlanVer && uploadBudget > 0) {
           uploadBudget--;
           lastPlanImg = im;
+          lastPlanVer = planSeq.version;
           lastFlyTexImg = null;
+          lastFlyTexVer = -1;
           uploadTex(5, tex.P, im);
           gl.uniform2f(
             U.uResP,
@@ -2898,10 +2930,12 @@ export function initStageEngine(root: HTMLElement): () => void {
       flySeq.aim(fIdx);
       if (flySeq.ready) {
         const im = flySeq.near(fIdx);
-        if (im && im !== lastFlyTexImg && (!lastFlyTexImg || uploadBudget > 0)) {
+        if (im && flySeq.version !== lastFlyTexVer && (!lastFlyTexImg || uploadBudget > 0)) {
           if (lastFlyTexImg) uploadBudget--;
           lastFlyTexImg = im;
+          lastFlyTexVer = flySeq.version;
           lastPlanImg = null;
+          lastPlanVer = -1;
           uploadTex(5, tex.P, im);
           gl.uniform2f(
             U.uResP,
