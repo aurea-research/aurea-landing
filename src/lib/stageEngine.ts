@@ -654,9 +654,9 @@ export function initStageEngine(root: HTMLElement): () => void {
       on(a, "click", ((e: MouseEvent) => {
         e.preventDefault();
         const at = parseFloat(a.dataset.at || "0");
-        const ty = clamp(at * maxScroll(), 0, maxScroll());
+        const ty = at <= 0.001 ? 0 : clamp(at * maxScroll(), 0, maxScroll());
         scrollState.target = ty;
-        if (!scrollState.on) {
+        if (!scrollState.on || ty === 0) {
           setScroll(ty);
           scrollState.current = ty;
         }
@@ -676,9 +676,9 @@ export function initStageEngine(root: HTMLElement): () => void {
   for (const r of railLinks) {
     on(r.el, "click", ((e: MouseEvent) => {
       e.preventDefault();
-      const ty = clamp(r.at * maxScroll(), 0, maxScroll());
+      const ty = r.at <= 0.001 ? 0 : clamp(r.at * maxScroll(), 0, maxScroll());
       scrollState.target = ty;
-      if (!scrollState.on) {
+      if (!scrollState.on || ty === 0) {
         setScroll(ty);
         scrollState.current = ty;
       }
@@ -752,9 +752,9 @@ export function initStageEngine(root: HTMLElement): () => void {
 
   const beatWindows: Array<[number, number]> = [
     [0, 0.045],
-    [0.26, 0.4],
-    [0.44, 0.55],
-    [0.56, 0.65],
+    [0.24, 0.41],
+    [0.42, 0.56],
+    [0.57, 0.68],
   ];
   const beats = beatWindows.map(([a, b], idx) => {
     const els = [...root.querySelectorAll<HTMLElement>(`.bk[data-beat="${idx}"]`)];
@@ -1605,8 +1605,8 @@ export function initStageEngine(root: HTMLElement): () => void {
       const opacity = isFirst
         ? smoothstep01(clamp((1 - a) / 0.28, 0, 1))
         : Math.min(
-            smoothstep01(clamp(a / 0.16, 0, 1)),
-            smoothstep01(clamp((1 - a) / 0.2, 0, 1))
+            smoothstep01(clamp(a / 0.09, 0, 1)),
+            smoothstep01(clamp((1 - a) / 0.1, 0, 1))
           );
 
       if (isFirst) {
@@ -1634,7 +1634,7 @@ export function initStageEngine(root: HTMLElement): () => void {
         ? introRevealMs < 0
           ? 0
           : clamp((nowMs - introRevealMs) / 1450, 0, 1)
-        : clamp((a - 0.03) / 0.3, 0, 1);
+        : clamp(a / 0.2, 0, 1);
 
       beat.heads.forEach((hd, idx) => {
         const r = easeOutCubic(clamp((reveal - idx * 0.115) / 0.6, 0, 1));
@@ -1671,7 +1671,7 @@ export function initStageEngine(root: HTMLElement): () => void {
 
       const charProgress =
         clamp(
-          isFirst ? (reveal - 0.56) / 0.36 : (a - 0.14) / 0.26,
+          isFirst ? (reveal - 0.56) / 0.36 : (a - 0.05) / 0.18,
           0,
           1
         ) *
@@ -2735,7 +2735,7 @@ export function initStageEngine(root: HTMLElement): () => void {
     gl.uniform4f(U.uPap, PAPER.pulp, PAPER.fibre, PAPER.tooth, PAPER.fleck);
     gl.uniform3f(U.uDrag, PAPER.lag, PAPER.lagD, PAPER.smear);
 
-    const planStart = T + E + NE * 0.62;
+    const planStart = T + E + NE * 0.92;
     const planT = clamp((road - planStart) / FE_PLAN, 0, 1);
     readout.plan = planT;
     if (road > 0.32 && finExit < 0.999) {
