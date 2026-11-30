@@ -1468,15 +1468,42 @@ export function initStageEngine(root: HTMLElement): () => void {
     video.muted = true;
     video.playsInline = true;
     video.preload = "auto";
+    video.crossOrigin = "anonymous";
     video.src = `${basePath}.webm`;
     video.load();
 
     let isReady = false;
+    let pendingIdx: number | null = null;
+
+    const seekTo = (idx: number) => {
+      const duration = video.duration;
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      const targetTime = Math.max(0, Math.min(duration - 0.001, idx / 24));
+      if (Math.abs(video.currentTime - targetTime) > 0.01) {
+        video.currentTime = targetTime;
+      }
+    };
+
     const markReady = () => {
       if (video.readyState >= 2) isReady = true;
     };
+    on(video, "loadedmetadata", () => {
+      if (pendingIdx !== null) {
+        const idx = pendingIdx;
+        pendingIdx = null;
+        seekTo(idx);
+      }
+    });
     on(video, "loadeddata", markReady);
     on(video, "canplay", markReady);
+    on(video, "seeked", () => {
+      markReady();
+      if (pendingIdx !== null) {
+        const idx = pendingIdx;
+        pendingIdx = null;
+        seekTo(idx);
+      }
+    });
 
     return {
       get ready() {
@@ -1490,13 +1517,12 @@ export function initStageEngine(root: HTMLElement): () => void {
         return video.readyState >= 2 ? video : null;
       },
       aim(idx: number) {
-        if (video.readyState < 1 || video.seeking) return;
-        const duration = video.duration;
-        if (!Number.isFinite(duration) || duration <= 0) return;
-        const targetTime = Math.max(0, Math.min(duration - 0.001, idx / 24));
-        if (Math.abs(video.currentTime - targetTime) > 0.02) {
-          video.currentTime = targetTime;
+        if (video.readyState < 1 || video.seeking) {
+          pendingIdx = idx;
+          return;
         }
+        pendingIdx = null;
+        seekTo(idx);
       },
     };
   };
