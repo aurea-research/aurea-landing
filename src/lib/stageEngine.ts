@@ -242,7 +242,7 @@ type FrameSeq = {
   ready: boolean;
   loaded: number;
   count: number;
-  near: (idx: number) => HTMLImageElement | null;
+  near: (idx: number) => HTMLImageElement | HTMLVideoElement | null;
   aim: (idx: number) => void;
 };
 
@@ -1302,7 +1302,7 @@ export function initStageEngine(root: HTMLElement): () => void {
     tB: WebGLTexture;
   };
   let footerGl: FooterGl | null = null;
-  let footerImgUploaded: HTMLImageElement | null = null;
+  let footerImgUploaded: HTMLImageElement | HTMLVideoElement | null = null;
   let footerTexAInit = false;
   let footerVideoTime = -1;
   let footerLastProg = -1;
@@ -1460,12 +1460,53 @@ export function initStageEngine(root: HTMLElement): () => void {
   };
 
   // Frame sequences
-  const reelSeq = createSequence("/films/reel", 159, 4, 0, T + E);
-  const planSeq = createSequence("/films/plan", 96, 2, T + E + NE, T + E + NE + RE);
-  const codaSeq = createSequence("/films/coda", 89, 3, T + E, T + E + NE + RE);
-  const treeSeq = createSequence("/films/tree", 96, 2, T + E + NE, 1 - CE - SE - OE);
-  const flySeq = createSequence("/films/flysky", 96, 2, 1 - CE - SE - OE, 1);
-  const transSeq = createSequence("/films/trans", 96, 2, 1 - CE, 1);
+  const createVideoSequence = (
+    basePath: string,
+    count: number
+  ): FrameSeq => {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.src = `${basePath}.webm`;
+    video.load();
+
+    let isReady = false;
+    const markReady = () => {
+      if (video.readyState >= 2) isReady = true;
+    };
+    on(video, "loadeddata", markReady);
+    on(video, "canplay", markReady);
+
+    return {
+      get ready() {
+        return isReady || video.readyState >= 2;
+      },
+      get loaded() {
+        return this.ready ? count : 0;
+      },
+      count,
+      near() {
+        return video.readyState >= 2 ? video : null;
+      },
+      aim(idx: number) {
+        if (video.readyState < 1 || video.seeking) return;
+        const duration = video.duration;
+        if (!Number.isFinite(duration) || duration <= 0) return;
+        const targetTime = Math.max(0, Math.min(duration - 0.001, idx / 24));
+        if (Math.abs(video.currentTime - targetTime) > 0.02) {
+          video.currentTime = targetTime;
+        }
+      },
+    };
+  };
+
+  const reelSeq = createVideoSequence("/films/reel", 159);
+  const planSeq = createVideoSequence("/films/plan", 96);
+  const codaSeq = createVideoSequence("/films/coda", 89);
+  const treeSeq = createVideoSequence("/films/tree", 96);
+  const flySeq = createVideoSequence("/films/flysky", 96);
+  const transSeq = createVideoSequence("/films/trans", 96);
 
   const tryReleaseBoot = () => {
     if (booted || destroyed) return;
@@ -1523,14 +1564,14 @@ export function initStageEngine(root: HTMLElement): () => void {
   };
 
   // Runtime state vars
-  let lastReelImg: HTMLImageElement | null = null;
-  let lastCodaImg: HTMLImageElement | null = null;
-  let lastTreeImg: HTMLImageElement | null = null;
-  let lastPlanImg: HTMLImageElement | null = null;
-  let lastFlyTexImg: HTMLImageElement | null = null;
+  let lastReelImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastCodaImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastTreeImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastPlanImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastFlyTexImg: HTMLImageElement | HTMLVideoElement | null = null;
   let codaVis = 0;
   let lastFlyIdx = -1;
-  let lastFlyImg: HTMLImageElement | null = null;
+  let lastFlyImg: HTMLImageElement | HTMLVideoElement | null = null;
   let flyRoad = 0;
   let flyOffset = [0, 0];
   let flyIconRef: HTMLElement | null = null;
@@ -1540,8 +1581,8 @@ export function initStageEngine(root: HTMLElement): () => void {
   let footerPlaying = false;
   let footerEntered = false;
   let lastTransIdx = -1;
-  let lastTransImg: HTMLImageElement | null = null;
-  let lastDrawnTransImg: HTMLImageElement | null = null;
+  let lastTransImg: HTMLImageElement | HTMLVideoElement | null = null;
+  let lastDrawnTransImg: HTMLImageElement | HTMLVideoElement | null = null;
   let lastInkDisp = -1;
   let lastInkMs = 0;
   let lastMaskSplit = -1;
@@ -1576,10 +1617,15 @@ export function initStageEngine(root: HTMLElement): () => void {
     raw: 0,
   };
 
-  const draw2DCover = (canvas: HTMLCanvasElement, img: HTMLImageElement) => {
-    if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
+  const draw2DCover = (
+    canvas: HTMLCanvasElement,
+    img: HTMLImageElement | HTMLVideoElement
+  ) => {
+    const iw = img instanceof HTMLVideoElement ? img.videoWidth : img.naturalWidth;
+    const ih = img instanceof HTMLVideoElement ? img.videoHeight : img.naturalHeight;
+    if (canvas.width !== iw || canvas.height !== ih) {
+      canvas.width = iw;
+      canvas.height = ih;
     }
     canvas.getContext("2d")?.drawImage(img, 0, 0);
   };
@@ -2346,7 +2392,7 @@ export function initStageEngine(root: HTMLElement): () => void {
 
   const renderFooterGl = (
     transProgress: number,
-    srcImg: HTMLImageElement | null
+    srcImg: HTMLImageElement | HTMLVideoElement | null
   ): boolean => {
     const fgObj = ensureFooterGl();
     if (!fgObj || !ftxCanvas || !footVideo) return false;
@@ -2369,7 +2415,12 @@ export function initStageEngine(root: HTMLElement): () => void {
     g.viewport(0, 0, ftxCanvas.width, ftxCanvas.height);
 
     let dirty = false;
-    if (srcImg && srcImg.complete && srcImg.naturalWidth && srcImg !== footerImgUploaded) {
+    const srcReady =
+      srcImg &&
+      (srcImg instanceof HTMLVideoElement
+        ? srcImg.readyState >= 2 && srcImg.videoWidth > 0
+        : srcImg.complete && srcImg.naturalWidth > 0);
+    if (srcImg && srcReady && srcImg !== footerImgUploaded) {
       footerImgUploaded = srcImg;
       dirty = true;
       g.activeTexture(g.TEXTURE0);
@@ -2622,7 +2673,11 @@ export function initStageEngine(root: HTMLElement): () => void {
     if (reelImg && reelImg !== lastReelImg) {
       lastReelImg = reelImg;
       uploadTex(1, tex.B, reelImg);
-      gl.uniform2f(U.uResB, reelImg.naturalWidth, reelImg.naturalHeight);
+      gl.uniform2f(
+        U.uResB,
+        reelImg instanceof HTMLVideoElement ? reelImg.videoWidth : reelImg.naturalWidth,
+        reelImg instanceof HTMLVideoElement ? reelImg.videoHeight : reelImg.naturalHeight
+      );
     }
 
     gl.uniform2f(U.uRes, cw, ch);
@@ -2717,7 +2772,11 @@ export function initStageEngine(root: HTMLElement): () => void {
           uploadBudget--;
           lastCodaImg = im;
           uploadTex(3, tex.E, im);
-          gl.uniform2f(U.uResE, im.naturalWidth, im.naturalHeight);
+          gl.uniform2f(
+            U.uResE,
+            im instanceof HTMLVideoElement ? im.videoWidth : im.naturalWidth,
+            im instanceof HTMLVideoElement ? im.videoHeight : im.naturalHeight
+          );
         }
       }
     }
@@ -2743,7 +2802,11 @@ export function initStageEngine(root: HTMLElement): () => void {
           uploadBudget--;
           lastTreeImg = im;
           uploadTex(4, tex.G, im);
-          gl.uniform2f(U.uResG, im.naturalWidth, im.naturalHeight);
+          gl.uniform2f(
+            U.uResG,
+            im instanceof HTMLVideoElement ? im.videoWidth : im.naturalWidth,
+            im instanceof HTMLVideoElement ? im.videoHeight : im.naturalHeight
+          );
         }
       }
     }
@@ -2771,7 +2834,11 @@ export function initStageEngine(root: HTMLElement): () => void {
           lastPlanImg = im;
           lastFlyTexImg = null;
           uploadTex(5, tex.P, im);
-          gl.uniform2f(U.uResP, im.naturalWidth, im.naturalHeight);
+          gl.uniform2f(
+            U.uResP,
+            im instanceof HTMLVideoElement ? im.videoWidth : im.naturalWidth,
+            im instanceof HTMLVideoElement ? im.videoHeight : im.naturalHeight
+          );
         }
       }
     }
@@ -2806,7 +2873,11 @@ export function initStageEngine(root: HTMLElement): () => void {
           lastFlyTexImg = im;
           lastPlanImg = null;
           uploadTex(5, tex.P, im);
-          gl.uniform2f(U.uResP, im.naturalWidth, im.naturalHeight);
+          gl.uniform2f(
+            U.uResP,
+            im instanceof HTMLVideoElement ? im.videoWidth : im.naturalWidth,
+            im instanceof HTMLVideoElement ? im.videoHeight : im.naturalHeight
+          );
         }
       }
     }
