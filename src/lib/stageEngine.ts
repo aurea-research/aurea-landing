@@ -532,7 +532,7 @@ export function initStageEngine(root: HTMLElement): () => void {
       window.setTimeout(() => bootNote.remove(), 800);
     }
   };
-  const bootTimer = window.setTimeout(releaseBoot, 4000);
+  const bootTimer = window.setTimeout(releaseBoot, 15000);
   cleanups.push(() => window.clearTimeout(bootTimer));
 
   // Scroll event handlers
@@ -1437,7 +1437,11 @@ export function initStageEngine(root: HTMLElement): () => void {
   tryPlayHero();
   on(srcVideo, "canplay", tryPlayHero);
   on(srcVideo, "canplay", releaseBoot);
-  on(srcVideo, "playing", releaseBoot);
+  let heroPlaying = false;
+  on(srcVideo, "playing", () => {
+    heroPlaying = true;
+    tryReleaseBoot();
+  });
   on(window, "pointerdown", tryPlayHero, { once: true });
 
   const hideBoot = () => {
@@ -1462,6 +1466,21 @@ export function initStageEngine(root: HTMLElement): () => void {
   const treeSeq = createSequence("/films/tree", 96, 2, T + E + NE, 1 - CE - SE - OE);
   const flySeq = createSequence("/films/flysky", 96, 2, 1 - CE - SE - OE, 1);
   const transSeq = createSequence("/films/trans", 96, 2, 1 - CE, 1);
+
+  const tryReleaseBoot = () => {
+    if (booted || destroyed) return;
+    if (heroPlaying && reelSeq.ready && planSeq.ready && codaSeq.ready) {
+      releaseBoot();
+    }
+  };
+  const bootPoll = window.setInterval(() => {
+    if (booted || destroyed) {
+      window.clearInterval(bootPoll);
+      return;
+    }
+    tryReleaseBoot();
+  }, 150);
+  cleanups.push(() => window.clearInterval(bootPoll));
 
   // Adaptive luminance probe for .ov.on-light
   const probeCanvas = document.createElement("canvas");
